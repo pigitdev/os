@@ -13,7 +13,8 @@ which installs the accounts agent on it. PiGit OS is a second way to reach the
 same place, for a server that does not exist yet.
 
 The console's side is drawn in the Paper file "Pigit Console (Mission
-Control)", on the page "04 · Start from an image".
+Control)", on the page "04 · Start from an image": I1 the image, I2 the link
+as user data, I3 a pairing code, I4 what the server's own screen shows.
 
 ## 1. What a server gets
 
@@ -49,7 +50,7 @@ file is named `pigit-os-<version>-<cloud>.<extension>`.
 | Vultr bare metal | `vultr-metal.ipxe`, its kernel and initrd | The iPXE chain URL. Bare metal boots BIOS only and chains over plain HTTP; the iPXE tab may need a support ticket first. The installer writes the system to disk. | Yes |
 | DigitalOcean | `digitalocean.qcow2.gz` | Custom Images, Upload or Import via URL; boots BIOS | Yes |
 | Hetzner Cloud | `hetzner-cloud.raw.zst` | No upload. Boot the rescue system, write the file to the disk, reboot. A snapshot of that server starts the next ones. | Yes |
-| Hetzner dedicated | `kexec.tar.gz` | From the rescue system: unpack and run. The installer runs in memory and writes the system to disk. | No |
+| Hetzner dedicated | `kexec.tar.gz` | From the rescue system: unpack and run it with the link. The installer runs in memory, writes the system to disk, and carries root's key and the link over. | No; the link goes on the command |
 | Proxmox | `proxmox.vma.zst` | Restore as a VM | Yes, from a cloud-init drive |
 | Own hardware, any bare metal | `installer.iso` | Boot it. It writes the system to the only blank disk, and asks on the console when no disk is blank. | No |
 | AWS, Google Cloud, Azure | `amazon.vhd`, `gce.raw.tar.gz`, `azure.vhd` | The cloud's image import | Yes |
@@ -67,7 +68,8 @@ networking only for Debian, Ubuntu, RHEL and Arch.
 Nothing in an image is secret or belongs to a workspace. Clouds fetch images
 from public URLs, so an image holds no token, no key and no Mission Control
 address. A server learns which Mission Control and which server record it is
-at its first boot, in one of two ways.
+at its first boot, from a connect link where there is a way to hand it one,
+and from a pairing code where there is not.
 
 ### 3.1 With a link in user data
 
@@ -95,23 +97,39 @@ depend on any of them.
 The link lasts 30 minutes, so the console offers Make the link after the
 image is uploaded, just before the server is created, not before.
 
-### 3.2 With a code on the server's console
+Where the server is reached over SSH before it runs PiGit OS, the link goes on
+the installer's command instead of into user data. On Hetzner dedicated the
+kexec bundle runs in the rescue system as
+`kexec/run --connect <link>`; it writes the link to `/etc/pigit/connect` in
+the installed system, which `pigit-connect` reads like user data.
 
-When a server has no user data, or its link expired before it booted,
-`pigit-connect` asks on the server's console (serial and screen) for the
-Mission Control address, once, and then shows a code:
+A server made this way has no address when its record is made. Mission
+Control records the address the claim came from, and the console shows it in
+Check the server before it is approved. Today a server record needs an address
+when it is made, so this is a small change to Mission Control.
+
+### 3.2 With a pairing code on the server's screen
+
+A machine reached only through a screen and keyboard, such as own hardware
+booted from the installer ISO, has no way to be handed a link. Neither has a
+server whose link ran out before it booted. Then `pigit-connect` asks on the
+console for the Mission Control address, once, and shows a pairing code:
 
 ```
-PiGit OS 0.1.0 · not connected yet
+PiGit OS 0.1.0 (NixOS 26.05) · ci-runner-05 · tty1
 
-Mission Control   mc.acme.dev
-Code              R4T9-WN2K
+Not connected to Mission Control yet.
 
-Enter the code on Connect a server in the console. It works for 30 minutes.
+Mission Control address: mc.acme.dev
+
+  Pairing code   R4T9-WN2K
+  Works until    11:32
+
+Enter the code on Connect a server in the console.
 ```
 
-The admin opens the cloud's web console, reads the code, and enters it on the
-Connect page. From there it is today's flow again: the server's code, host
+The admin reads the code from the screen, or from the cloud's web console, and
+enters it on the Connect page. From there it is today's flow again: the server's code, host
 keys and keeper show in Check the server, and nothing opens until it is
 approved with a passkey.
 
@@ -130,6 +148,11 @@ is tried a limited number of times for each workspace and each address. A code
 alone opens nothing: it only makes a claim, which an admin still checks and
 approves with a passkey.
 
+`pigit-connect` writes the same few lines to the serial console and to root's
+SSH login greeting: what it waits for, then the claim's code, host keys and
+keeper to compare with the console, then once connected the Mission Control,
+the agent's last check-in and the number of accounts. None of it is secret.
+
 ### 3.3 The keeper is root
 
 The agent needs a keeper: a login that is there already and that it never
@@ -147,9 +170,9 @@ command), or it starts from PiGit OS. Choosing the image:
    Control learns it from the claim.
 2. **Upload the image.** The cloud's file, its URL, size and SHA-256, and the
    few steps for that cloud.
-3. **Start the server.** Make the link, then the user data to paste, with
-   Works until. For a cloud with no user data: Enter the code the server
-   shows.
+3. **Start the server.** Make the link, then the user data to paste (or the
+   installer's command), with Works until. For a machine reached only
+   through its screen: Enter the pairing code it shows.
 4. **Check the server** and 5. **The agent checks in**, as today.
 
 ## 4. The agent on NixOS
@@ -230,8 +253,9 @@ No test uses a real cloud, a real Mission Control or a real account.
 
 1. The agent's NixOS host (§4) is needed before an image can claim. It is
    work in the PiGit repository.
-2. The pairing endpoints and Enter the code (§3.2) are work in Mission
-   Control.
+2. Mission Control work: a server record made without an address, filled in
+   from the claim (§3.1); then the pairing endpoints and Enter the pairing
+   code (§3.2).
 3. The releases host and the signing key are still to be chosen.
 4. How an image server follows the pin (§6).
 5. Whether Vultr and DigitalOcean fetch from the releases host: redirects,
@@ -245,8 +269,9 @@ No test uses a real cloud, a real Mission Control or a real account.
 1. This spec.
 2. The PiGit OS module, the QEMU image and the user-data VM test, with the
    agent's NixOS host.
-3. Vultr, DigitalOcean and Hetzner Cloud images, and the console's image mode
-   with user data. Mission Control needs no change for this step.
-4. Pairing (Mission Control, the console and `pigit-connect`), the kexec
-   bundle, the installer ISO and Vultr bare-metal netboot.
+3. Vultr, DigitalOcean and Hetzner Cloud images, the kexec bundle with
+   `--connect`, and the console's image mode with user data. Mission Control
+   needs only the address from the claim for this step.
+4. Pairing (Mission Control, the console and `pigit-connect`), the installer
+   ISO and Vultr bare-metal netboot.
 5. AWS, Google Cloud, Azure, and aarch64.
